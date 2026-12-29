@@ -1,0 +1,180 @@
+<!DOCTYPE html>
+<html lang="ar" dir="rtl">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<meta name="theme-color" content="#1e5a8c">
+<link rel="manifest" href="manifest.json">
+<link rel="icon" href="icon-192.png">
+<link rel="apple-touch-icon" href="icon-192.png">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-title" content="الشيخلي">
+<title>الشيخلي</title>
+<link href="https://fonts.googleapis.com/css2?family=Cairo:wght@400;600;700;800&display=swap" rel="stylesheet">
+<style>
+:root{--bg:#f3f6f9;--card:#fff;--ink:#14212e;--mut:#5d6b78;--line:#dde4ea;--pri:#1e5a8c;--pri2:#e7f0f8;--acc:#c0392b;--ok:#1f7a52;--warn:#b7791f;--gold:#c9a24e}
+*{box-sizing:border-box;min-width:0}
+body{margin:0;background:var(--bg);color:var(--ink);font:16px/1.55 "Cairo",Tahoma,sans-serif}
+button,input,select,textarea{font:inherit}
+.hide{display:none!important}
+.muted{color:var(--mut);font-size:14px}
+header{background:var(--pri);color:#fff;padding:12px max(4vw,14px);display:flex;align-items:center;gap:10px;flex-wrap:wrap;position:sticky;top:0;z-index:6}
+header h1{font-size:19px;margin:0;flex:1}
+header small{opacity:.85;font-size:13px}
+#hlogo{width:42px;height:42px;border-radius:50%;background:#fff;object-fit:cover;flex:none;cursor:pointer;border:2px solid var(--gold)}
+#gsearch{flex:0 1 200px;background:rgba(255,255,255,.95);color:var(--ink);min-height:38px;padding:6px 10px}
+.hbtn{background:rgba(255,255,255,.15);color:#fff;border:1px solid rgba(255,255,255,.35);border-radius:8px;padding:6px 12px;cursor:pointer;min-height:38px}
+nav{background:#fff;border-bottom:1px solid var(--line);display:flex;gap:4px;overflow-x:auto;padding:6px max(4vw,10px);position:sticky;top:58px;z-index:5}
+nav button{flex:none;border:0;background:none;padding:10px 14px;border-radius:8px;cursor:pointer;color:var(--mut);font-weight:500;min-height:44px}
+nav button.on{background:var(--pri2);color:var(--pri)}
+main{max-width:1200px;margin:0 auto;padding:18px max(4vw,12px) 60px}
+.bar{display:flex;gap:10px;flex-wrap:wrap;align-items:end;margin-bottom:14px}
+.bar label{display:flex;flex-direction:column;font-size:13px;color:var(--mut);gap:4px}
+input,select,textarea{border:1px solid var(--line);border-radius:8px;padding:9px 11px;background:#fff;color:var(--ink);min-height:44px;font-size:16px;width:100%}
+input[type=checkbox]{width:auto;min-height:auto}
+input:focus,select:focus,textarea:focus,button:focus-visible{outline:2px solid var(--pri);outline-offset:1px}
+.row{display:flex;gap:8px;align-items:center;flex-wrap:wrap}
+.row>input{flex:1 1 140px}
+.btn{background:var(--pri);color:#fff;border:0;border-radius:8px;padding:10px 16px;cursor:pointer;min-height:44px;font-weight:500}
+.btn:disabled{opacity:.45;cursor:not-allowed}
+.btn.sec{background:var(--pri2);color:var(--pri)}
+.btn.red{background:#fbeaea;color:var(--acc)}
+.btn.grn{background:var(--ok)}
+.btn.sm{padding:5px 10px;min-height:34px;font-size:14px}
+.cards{display:grid;grid-template-columns:repeat(auto-fit,minmax(170px,1fr));gap:12px;margin-bottom:18px}
+.card{background:var(--card);border:1px solid var(--line);border-radius:12px;padding:14px 16px}
+.card b{display:block;font-size:clamp(18px,3vw,24px);white-space:nowrap}
+.card span{color:var(--mut);font-size:14px}
+.card.in b{color:var(--ok)}.card.out b{color:var(--acc)}.card.debt b{color:var(--warn)}
+.box{background:var(--card);border:1px solid var(--line);border-radius:12px;padding:14px;margin-bottom:18px}
+.box h2{font-size:17px;margin:0 0 10px}
+table{width:100%;border-collapse:collapse;font-size:15px}
+th{text-align:start;color:var(--mut);font-weight:500;font-size:13px;border-bottom:1px solid var(--line);padding:8px 6px}
+td{border-bottom:1px solid var(--line);padding:9px 6px;vertical-align:middle}
+tr.click{cursor:pointer}tr.click:hover{background:var(--pri2)}
+tr.low td{background:#fdf1dc}
+.empty{color:var(--mut);text-align:center;padding:24px}
+.tag{display:inline-block;padding:2px 8px;border-radius:20px;font-size:12px;background:var(--pri2);color:var(--pri)}
+.tag.low{background:#fdf1dc;color:var(--warn)}
+.tag.ok{background:#e3f4ec;color:var(--ok)}
+.emp{display:flex;gap:10px;align-items:center;background:var(--pri2);border-radius:12px;padding:8px 10px}
+.emp img,.ph{width:54px;height:54px;border-radius:50%;object-fit:cover;background:#fff;border:2px solid var(--gold);flex:none}
+.ph{display:grid;place-items:center;font-size:24px}
+.grid2{display:grid;grid-template-columns:1fr 1fr;gap:12px}
+@media(max-width:800px){.grid2{grid-template-columns:1fr}}
+.search-res{display:grid;gap:6px;margin-top:8px}
+.search-res .it{display:flex;gap:8px;align-items:center;justify-content:space-between;border:1px solid var(--line);border-radius:10px;padding:8px 10px;background:#fff;flex-wrap:wrap}
+.search-res .it small{color:var(--mut)}
+.bill-total{font-size:26px;font-weight:800;color:var(--pri);margin:10px 0}
+.qbtn{min-width:38px;min-height:38px;border:1px solid var(--line);background:#fff;border-radius:8px;cursor:pointer}
+#login{min-height:100vh;display:grid;place-items:center;padding:16px;background:linear-gradient(160deg,#1e5a8c,#123a5c)}
+.lcard{background:#fff;border-radius:16px;padding:28px;width:min(400px,100%);display:grid;gap:12px}
+.lcard h1{margin:0;font-size:22px;color:var(--pri);text-align:center}
+.lcard p{margin:0;text-align:center;color:var(--mut);font-size:14px}
+.lcard img{width:96px;height:96px;border-radius:50%;margin:0 auto;display:block}
+.err{color:var(--acc);font-size:14px;min-height:20px;text-align:center}
+.link{background:none;border:0;color:var(--pri);cursor:pointer;font-size:14px}
+#modal{position:fixed;inset:0;background:rgba(10,20,30,.45);display:grid;place-items:center;padding:12px;z-index:20}
+.mbox{background:#fff;border-radius:14px;padding:20px;width:min(600px,100%);max-height:92vh;overflow:auto}
+.mbox h2{margin:0 0 14px;font-size:19px}
+.form{display:grid;gap:10px;grid-template-columns:1fr 1fr}
+.form label{display:flex;flex-direction:column;gap:4px;font-size:13px;color:var(--mut)}
+.form .full{grid-column:1/-1}
+.out{font-weight:700;color:var(--ok);font-size:16px;padding:9px 0}
+.acts{display:flex;gap:8px;justify-content:flex-end;margin-top:16px;flex-wrap:wrap}
+.pml{display:flex;flex-direction:column;border:1px solid var(--line);border-radius:12px;overflow:hidden;margin:10px 0}
+.pmi{display:flex;align-items:center;gap:12px;background:#fff;border:0;border-bottom:1px solid var(--line);padding:12px 14px;font:inherit;cursor:pointer;text-align:start;min-height:48px;color:var(--ink);text-decoration:none}
+.pmi:last-child{border-bottom:0}
+.pmh{display:flex;align-items:center;gap:12px}
+.pmh img{width:58px;height:58px;border-radius:50%;object-fit:cover;border:3px solid var(--gold);background:#fff}
+.pmh small{display:block;color:var(--mut)}
+#toast{position:fixed;bottom:18px;left:50%;transform:translateX(-50%);background:#14212e;color:#fff;padding:10px 18px;border-radius:10px;z-index:30;font-size:15px;max-width:92vw;text-align:center}
+.credit{text-align:center;color:var(--mut);font-size:13px;padding:20px}
+#ptr{position:fixed;top:0;left:50%;transform:translate(-50%,-44px);opacity:0;background:#fff;border-radius:50%;width:44px;height:44px;display:grid;place-items:center;box-shadow:0 2px 10px rgba(0,0,0,.2);z-index:40}
+#ptr.go{opacity:1}
+.sigpad{border:1px dashed #9fb3c4;border-radius:10px;background:#fff;touch-action:none;width:100%;height:160px;display:block}
+.pmcam{width:100%;max-height:300px;background:#000;border-radius:12px}
+.lbl-sheet{display:flex;flex-wrap:wrap;gap:4mm}
+.lbl{width:50mm;height:30mm;border:1px dashed #999;display:flex;gap:2mm;align-items:center;padding:1.5mm;overflow:hidden;font-size:8pt;color:#000;background:#fff;page-break-inside:avoid}
+.lbl svg{width:26mm;height:26mm;flex:none}
+.bdg{width:86mm;height:54mm;border:1px solid #000;border-radius:4mm;display:flex;gap:3mm;align-items:center;padding:3mm;color:#000;background:#fff;font-size:10pt;page-break-inside:avoid}
+.bdg img{width:20mm;height:20mm;border-radius:50%;object-fit:cover;flex:none}
+.bdg .qr svg{width:22mm;height:22mm}
+#printArea{display:none}
+.rcpt{color:#000;background:#fff;font-size:11pt;padding:2mm;width:var(--rw,80mm)}
+.rcpt table td,.rcpt table th{font-size:10pt;padding:2px 0}
+.rcpt .c{text-align:center}
+.rcpt .tot{font-weight:700;font-size:13pt;border-top:1px dashed #000;margin-top:4px;padding-top:4px}
+.rcpt .sig{text-align:center;margin-top:8px}
+.rcpt .sig img{max-height:18mm;display:block;margin:0 auto}
+.rw58{--rw:58mm}.rw80{--rw:80mm}
+.rep{display:grid;gap:8px}
+#intro{position:fixed;inset:0;z-index:60;display:grid;place-items:center;color:#fff;text-align:center;
+  background:radial-gradient(ellipse at 50% 38%,#1b3a5c 0%,#0b1b2c 55%,#04090f 100%);transition:opacity .8s}
+#intro.out{opacity:0;pointer-events:none}
+#intro img{width:min(46vw,220px);height:min(46vw,220px);border-radius:50%;object-fit:cover;border:3px solid var(--gold);box-shadow:0 0 30px rgba(232,199,122,.45);animation:pop 1.1s cubic-bezier(.2,.9,.25,1.15) both}
+#intro h1{font-size:clamp(28px,7vw,42px);margin:18px 0 4px;color:#f6e3b0}
+#intro p{margin:0;color:#a9c6e6;font-size:15px;opacity:0;animation:fade 1s 1s forwards}
+#intro .cr{position:absolute;bottom:max(24px,env(safe-area-inset-bottom));left:0;right:0;font-size:12px;color:rgba(255,255,255,.55)}
+#intro .sk{position:absolute;top:max(16px,env(safe-area-inset-top));left:16px;background:rgba(255,255,255,.12);color:#fff;border:1px solid rgba(255,255,255,.3);border-radius:20px;padding:7px 16px;cursor:pointer;min-height:40px}
+@keyframes pop{from{transform:scale(.5);opacity:0}to{transform:none;opacity:1}}
+@keyframes fade{to{opacity:1}}
+@media(max-width:600px){header h1{flex-basis:100%;order:-1;font-size:17px}#gsearch{flex:1 1 100%;order:5}.form{grid-template-columns:1fr}table{font-size:14px}nav{top:0}}
+@media print{
+  body>*:not(#printArea){display:none!important}
+  #printArea{display:block!important}
+  body{background:#fff}
+  .lbl,.bdg{border-color:#000}
+}
+</style>
+</head>
+<body>
+
+<div id="intro" aria-label="مقدمة التطبيق">
+  <button class="sk" id="iskip" type="button">تخطي ›</button>
+  <div>
+    <img src="icon-512.png" alt="شعار الشيخلي">
+    <h1>الشيخلي</h1>
+    <p>نظام إدارة الصيدلية</p>
+  </div>
+  <div class="cr">صانع التطبيق: الدكتور محمد جاسم الشيخلي</div>
+</div>
+
+<div id="login" class="hide">
+  <form class="lcard" id="lform" autocomplete="on">
+    <img src="icon-192.png" alt="">
+    <h1 id="ltitle">الشيخلي</h1>
+    <p id="lsub">سجّل دخولك</p>
+    <input id="lemail" type="email" placeholder="البريد الإلكتروني" autocomplete="username" required dir="ltr">
+    <input id="lpass" type="password" placeholder="كلمة المرور" autocomplete="current-password" required dir="ltr" minlength="6">
+    <input id="lpass2" type="password" placeholder="أعد كتابة كلمة المرور" autocomplete="new-password" dir="ltr" minlength="6" class="hide">
+    <div class="err" id="lerr"></div>
+    <button class="btn" type="submit" id="lbtn">دخول</button>
+    <button class="link" type="button" id="lforgot">نسيت كلمة المرور؟</button>
+    <p style="font-size:12px">هذا التطبيق للكادر المخوّل فقط. الحسابات يضيفها مالك الصيدلية.</p>
+    <p style="font-size:12px">صانع التطبيق: الدكتور محمد جاسم الشيخلي</p>
+  </form>
+</div>
+
+<div id="app" class="hide">
+  <header>
+    <img id="hlogo" src="icon-192.png" alt="صورة الحساب" data-a="avatar" role="button" tabindex="0">
+    <h1>الشيخلي</h1>
+    <small id="who"></small>
+    <input id="gsearch" type="search" autocomplete="off" placeholder="بحث / كود" aria-label="بحث">
+  </header>
+  <nav id="nav"></nav>
+  <main><div id="view"></div></main>
+  <div class="credit">صانع التطبيق: الدكتور محمد جاسم الشيخلي · الإصدار <span id="ver"></span></div>
+</div>
+
+<div id="ptr" aria-hidden="true"><svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="#1e4d7b" stroke-width="2"><path d="M21 12a9 9 0 1 1-3-6.7"/><path d="M21 3v6h-6"/></svg></div>
+<div id="modal" class="hide"><div class="mbox" id="mbox"></div></div>
+<div id="toast" class="hide" role="status"></div>
+<div id="printArea"></div>
+
+<script src="config.js"></script>
+<script src="https://unpkg.com/qrcode-generator@1.4.4/qrcode.js"></script>
+<script type="module" src="app.js"></script>
+</body>
+</html>

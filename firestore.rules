@@ -1,0 +1,92 @@
+rules_version = '2';
+// ─────────────────────────────────────────────────────────────────────────────
+// الشيخلي (الصيدلية) — قواعد Firestore الموحّدة لمشروع «السحابة مالتي»
+//
+// الخطوة 1 (مطلوبة قبل النشر): انسخ قواعد مشروع المجمع الحالية من Firebase Console
+//   (Firestore → Rules) والصقها في الكتلة المحددة أدناه «قواعد تطبيق المجمع».
+//   هذا الملف لم يُدمج تلقائياً لأن قواعد المجمع غير موجودة في مستودع complex.
+//   بدون هذه الخطوة، النشر يلغي قواعد المجمع ويعطّل تطبيقه.
+//
+// الخطوة 2: قواعد الصيدلية أدناه تغطي فقط مجموعات ph_* ولا تفتح أي مجموعة أخرى.
+// ─────────────────────────────────────────────────────────────────────────────
+service cloud.firestore {
+  match /databases/{database}/documents {
+
+    // ===================== قواعد تطبيق المجمع: الصق هنا بدون تعديل =====================
+    // (فارغ حتى تُنسخ القواعد من الكونسول)
+    // ===================== نهاية قواعد المجمع =========================================
+
+    // ---------------------------- قواعد الصيدلية (ph_*) ----------------------------
+    function signedIn() {
+      return request.auth != null && request.auth.token.email != null;
+    }
+    // الإيميلات في ph_settings/access تُكتب بحروف صغيرة
+    function access() {
+      return get(/databases/$(database)/documents/ph_settings/access).data;
+    }
+    function isOwner() {
+      return signedIn() && request.auth.token.email == access().owner;
+    }
+    function isStaff() {
+      return signedIn() && (isOwner() || request.auth.token.email in access().staff);
+    }
+    // الموظف يحدّث الكمية فقط (خصم البيع)، ولا يغيّر أي حقل آخر
+    function onlyStockFields() {
+      return request.resource.data.diff(resource.data).affectedKeys().hasOnly(['qty', 'ms']);
+    }
+
+    // الإعدادات (معلومات، توقيع، موقع، قائمة الوصول): قراءة للكل من الفريق، كتابة للمالك فقط
+    match /ph_settings/{docId} {
+      allow read: if isStaff();
+      allow write: if isOwner();
+    }
+    // كود البحث السري (مشفّر): المالك فقط
+    match /ph_secret/{docId} {
+      allow read, write: if isOwner();
+    }
+    // الجرد والأسعار: الموظف لا يعدّل إلا الكمية (عند البيع)
+    match /ph_products/{id} {
+      allow read: if isStaff();
+      allow create, delete: if isOwner();
+      allow update: if isOwner() || (isStaff() && onlyStockFields());
+    }
+    // الفواتير: الموظف يسجّل فاتورة باسمه فقط، ولا يعدّل ولا يحذف
+    match /ph_sales/{id} {
+      allow read: if isStaff();
+      allow create: if isStaff() && request.resource.data.by == request.auth.token.email;
+      allow update, delete: if isOwner();
+    }
+    // بيانات الموظفين وبادجاتهم: المالك فقط
+    match /ph_employees/{id} {
+      allow read: if isStaff();
+      allow write: if isOwner();
+    }
+    // الحضور: الموظف يسجّل حضوره/انصرافه، المالك يعدّل ويحذف
+    match /ph_attendance/{id} {
+      allow read: if isStaff();
+      allow create: if isStaff();
+      allow update, delete: if isOwner();
+    }
+    // الصندوق والمصروفات: المالك فقط (الموظف يعرض فقط)
+    match /ph_cash/{id} {
+      allow read: if isStaff();
+      allow write: if isOwner();
+    }
+    match /ph_expenses/{id} {
+      allow read: if isStaff();
+      allow write: if isOwner();
+    }
+    // تنبيهات النفاد: يكتبها التطبيق تلقائياً، ويرسلها Cloud Function (Admin SDK)
+    match /ph_low_stock/{id} {
+      allow read: if isStaff();
+      allow create, update: if isStaff();
+      allow delete: if isOwner();
+    }
+    // توكنات الإشعارات: كل جهاز يسجّل توكنه باسم حسابه
+    match /ph_devices/{id} {
+      allow create, update: if isStaff() && request.resource.data.email == request.auth.token.email;
+      allow read, delete: if isOwner();
+    }
+    // أي مجموعة أخرى (ph_ أو غيرها) مرفوضة بالافتراض.
+  }
+}

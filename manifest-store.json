@@ -1,0 +1,16 @@
+{
+  "_note": "Store listing data for Google Play / App Store wrappers. Screenshot files do NOT exist yet: the owner must add real screenshots (see PUBLISH-CHECKLIST.md) and replace the placeholder paths.",
+  "name": "الشيخلي",
+  "short_name": "الشيخلي",
+  "description_ar": "تطبيق إدارة الصيدلية: جرد المواد بالباركود (كارتونة / باكيت / شريط)، تنبيه نفاد المخزون، بيع الموظفين مع الوصل، تسكير الصندوق، وحضور الموظفين بالموقع.",
+  "categories": ["medical", "business"],
+  "content_rating_note": "To be answered in the store console by the owner.",
+  "privacy_policy_url": "PLACEHOLDER_PRIVACY_POLICY_URL",
+  "support_url": "PLACEHOLDER_SUPPORT_URL",
+  "screenshots": [
+    { "src": "store/PLACEHOLDER-phone-1.png", "sizes": "1080x1920", "type": "image/png", "form_factor": "narrow", "label": "الرئيسية" },
+    { "src": "store/PLACEHOLDER-phone-2.png", "sizes": "1080x1920", "type": "image/png", "form_factor": "narrow", "label": "الجرد" },
+    { "src": "store/PLACEHOLDER-phone-3.png", "sizes": "1080x1920", "type": "image/png", "form_factor": "narrow", "label": "البيع" },
+    { "src": "store/PLACEHOLDER-phone-4.png", "sizes": "1080x1920", "type": "image/png", "form_factor": "narrow", "label": "الصندوق" }
+  ]
+}
