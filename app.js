@@ -12,7 +12,7 @@ const FBU = "https://www.gstatic.com/firebasejs/10.12.2/";
 const COL = {
   products: "ph_products", sales: "ph_sales", emps: "ph_employees", att: "ph_attendance",
   cash: "ph_cash", exp: "ph_expenses", set: "ph_settings", sec: "ph_secret",
-  low: "ph_low_stock", dev: "ph_devices"
+  low: "ph_low_stock", dev: "ph_devices", counts: "ph_counts", audit: "ph_audit"
 };
 const LS_DB = "ph_local_db_v1", LS_AUTH = "ph_local_auth_v1", SS_SESS = "ph_session", LS_LAST = "ph_last_email";
 const HID_SEC = 90;
@@ -74,6 +74,7 @@ function guardWrite(col, data) {
   if (S.role === "owner") return;
   if (col === COL.products && data && Object.keys(data).every((k) => k === "qty" || k === "ms" || k === "hid")) return;
   if (col === COL.low || col === COL.att || col === COL.sales || col === COL.dev) return;
+  if (col === COL.audit) return;
   if (OWNER_ONLY.includes(col) || (col === COL.products)) throw new Error("ROLE:owner-only");
 }
 const DB = {
@@ -132,6 +133,54 @@ const DB = {
   }
 };
 
+/* ---------- سجل التعديلات + تنبيهات المخزون والانتهاء + تصدير CSV ---------- */
+function audit(action, details = {}) {
+  try {
+    DB.put(COL.audit, uid(), { action, by: S.email || "", byRole: S.role || "", ms: Date.now(), ...details }).catch(() => {});
+  } catch (e) { /* السجل لا يوقف العملية */ }
+}
+function expiringList() {
+  const in30 = todayStr(new Date(Date.now() + 30 * 864e5));
+  return visProducts().filter((p) => p.expiry && p.expiry <= in30).sort((a, b) => String(a.expiry).localeCompare(String(b.expiry)));
+}
+function expiryBox() {
+  const exp = expiringList();
+  if (!exp.length) return "";
+  const today = todayStr(), expired = exp.filter((p) => p.expiry < today).length;
+  return `<div class="box"><h2>⏳ قريبة من الانتهاء (${exp.length})</h2><p class="muted">منتهية: ${expired} · تنتهي خلال 30 يوم: ${exp.length - expired}</p>${exp.slice(0, 25).map((p) => `<div class="row" style="justify-content:space-between;padding:4px 0"><span>${esc(p.name)}</span><span class="tag low">${p.expiry < today ? "منتهية" : "تنتهي"}: ${esc(p.expiry)}</span></div>`).join("")}</div>`;
+}
+A.lowWa = () => {
+  const low = visProducts().filter(isLow), exp = expiringList();
+  const parts = [
+    low.length ? `⚠️ مواد ناقصة (${low.length}):\n` + low.map((p) => `- ${p.name}: ${fmtQty(p, p.qty)}`).join("\n") : "",
+    exp.length ? `⏳ قريبة من الانتهاء أو منتهية (${exp.length}):\n` + exp.map((p) => `- ${p.name}: ${p.expiry}`).join("\n") : ""
+  ].filter(Boolean);
+  if (!parts.length) return toast("ما فيه نواقص ولا انتهاءات");
+  const st = S.settings || {};
+  const msg = `📦 ${st.name || "الصيدلية"}\n` + parts.join("\n\n");
+  const ph = String(st.phone || "").replace(/\D/g, "").replace(/^0/, "");
+  const url = ph ? `https://wa.me/964${ph}?text=${encodeURIComponent(msg)}` : `https://wa.me/?text=${encodeURIComponent(msg)}`;
+  window.open(url, "_blank", "noopener");
+};
+function csvDownload(name, rows) {
+  const cell = (v) => { const s = String(v ?? ""); return /[",\n\r]/.test(s) ? `"${s.replace(/"/g, '""')}"` : s; };
+  const text = "\uFEFF" + rows.map((r) => r.map(cell).join(",")).join("\r\n");
+  const url = URL.createObjectURL(new Blob([text], { type: "text/csv;charset=utf-8" }));
+  const a = document.createElement("a");
+  a.href = url; a.download = name; document.body.appendChild(a); a.click(); a.remove();
+  setTimeout(() => URL.revokeObjectURL(url), 2000);
+}
+A.repCsv = () => {
+  if (!lastRep) return toast("افتح التقرير أولاً");
+  csvDownload(`report-${lastRep.start}-${lastRep.end}.csv`, lastRep.rows);
+};
+A.invCsv = () => {
+  const rows = [["المادة", "الباركود", "سعر الشريط", "سعر الباكيت", "سعر الكارتونة", "الكمية (شرائط)", "الكمية بالمخزن", "حد التنبيه (شرائط)", "تاريخ الانتهاء"]];
+  visProducts().slice().sort((a, b) => String(a.name || "").localeCompare(String(b.name || ""), "ar"))
+    .forEach((p) => rows.push([p.name, p.barcode || "", p.priceStrip, p.pricePacket, p.priceCarton, num(p.qty), fmtQty(p, p.qty), num(p.minQty), p.expiry || ""]));
+  csvDownload(`inventory-${todayStr()}.csv`, rows);
+};
+
 /* ---------- auth ---------- */
 const localAuth = () => { try { return JSON.parse(localStorage.getItem(LS_AUTH) || "{}"); } catch (e) { return {}; } };
 const localAccounts = () => localAuth().accounts || {};
@@ -180,6 +229,7 @@ function onSession(email) {
     watching = dataWatching = secWatching = false; prodReady = lowReady = false;
     Object.assign(S, { role: "", access: {}, accessLoaded: false, sellEmp: null, attEmp: null, cart: [], hidden: false, tab: "home" });
   } else if (!watching) startWatch();
+  if (email && !lockChecked) { lockChecked = true; setTimeout(lockMaybe, 0); }
   route();
 }
 
@@ -215,6 +265,7 @@ function onRole() {
     w(COL.cash, "cash");
     w(COL.exp, "exp");
     w(COL.low, "low");
+    w(COL.counts, "counts", (a, b) => String(b.date || "").localeCompare(String(a.date || "")));
   }
   route();
 }
@@ -346,7 +397,7 @@ function afterRender() {
   if (S.tab === "inv") paintInv();
   if (S.tab === "sell") { paintSellRes(); paintBill(); paintTodaySales(); }
   if (S.tab === "settings") initSigPad();
-  if (S.tab === "hidden") paintHidden();
+  if (S.tab === "hidden") { paintHidden(); paintWeek(); }
 }
 
 function photoHtml(e, cls = "") {
@@ -371,13 +422,16 @@ function viewHome() {
     <div class="card ${low.length ? "debt" : ""}"><span>مواد نفدت أو قاربت الحد</span><b>${low.length}</b></div>
     <div class="card"><span>موظفون سجّلوا حضور اليوم</span><b>${present.size}</b></div>
   </div>
-  ${low.length ? `<div class="box"><h2>⚠️ تنبيه المخزون</h2>${low.slice(0, 25).map((p) => `<div class="row" style="justify-content:space-between;padding:4px 0"><span>${esc(p.name)}</span><span class="tag low">${esc(fmtQty(p, p.qty))}</span></div>`).join("")}<div class="acts"><button class="btn sec" data-a="go" data-t="inv">افتح الجرد</button></div></div>` : ""}
+  ${low.length ? `<div class="box"><h2>⚠️ تنبيه المخزون (${low.length})</h2><div class="acts" style="justify-content:flex-start"><button class="btn sec" data-a="lowWa" type="button">📲 أرسل النواقص والانتهاءات على واتساب</button></div>${low.slice(0, 25).map((p) => `<div class="row" style="justify-content:space-between;padding:4px 0"><span>${esc(p.name)}</span><span class="tag low">${esc(fmtQty(p, p.qty))}</span></div>`).join("")}<div class="acts"><button class="btn sec" data-a="go" data-t="inv">افتح الجرد</button></div></div>` : ""}
+  ${expiryBox()}
   <div class="box"><h2>آخر الفواتير</h2>${salesTable(S.sales.slice().sort(byMsDesc).slice(0, 8))}</div>`;
 }
 
 function viewInv() {
   const owner = S.role === "owner";
-  return `<div class="bar">
+  return `${cntStatusHtml()}<div class="bar">
+    <button class="btn sec" data-a="cntStart" type="button">🧮 جرد جديد</button>
+    <button class="btn sec" data-a="invCsv" type="button">⬇️ تصدير الجرد (Excel)</button>
     <label style="flex:1 1 220px">بحث بالاسم أو الباركود<input id="invQ" type="search" data-i="invQ" value="${esc(S.invQ)}" placeholder="اكتب اسم المادة" autocomplete="off"></label>
     <button class="btn sec" data-a="scanInv" type="button">📷 امسح الباركود / QR</button>
     ${owner ? `<button class="btn" data-a="prodNew" type="button">➕ مادة جديدة</button><button class="btn sec" data-a="labelsAll" type="button">🖨️ طباعة ملصقات QR</button>` : ""}
@@ -604,7 +658,8 @@ function viewHidden() {
     <button class="btn sec" data-a="csvSales" type="button">⬇️ تصدير الفواتير CSV</button>
     <button class="btn sec" data-a="csvStock" type="button">⬇️ تصدير الجرد CSV</button>
     <button class="btn red" data-a="hidLock" type="button">🔒 قفل الصفحة</button></div>
-    <div id="hidBody" class="rep"></div>`;
+    <div id="hidBody" class="rep"></div>
+    <div class="box"><h2>📅 التقرير (تلقائي)</h2><label>الفترة<select id="wkOff" data-i="wkOff"><option value="w0">هذا الأسبوع (السبت ← اليوم)</option><option value="w1">الأسبوع الماضي</option><option value="m0">هذا الشهر</option><option value="m1">الشهر الماضي</option><option value="h0">آخر 6 أشهر</option><option value="h1">6 أشهر قبلها</option></select></label><div class="acts" style="justify-content:flex-start"><button class="btn sec" data-a="repCsv" type="button">⬇️ تصدير التقرير (Excel)</button></div><div id="hidWeek"></div></div>`;
 }
 function periodFilter(p) {
   const day = todayStr(), month = day.slice(0, 7);
@@ -637,6 +692,81 @@ function paintHidden() {
     <div class="box"><h2>أكثر المواد مبيعاً (حسب المبلغ)</h2>${topItems.length ? `<table><thead><tr><th>المادة</th><th>الكمية</th><th>المجموع</th></tr></thead><tbody>${topItems.map(([n, r]) => `<tr><td>${esc(n)}</td><td class="n">${r.q}</td><td class="n">${money(r.t)}</td></tr>`).join("")}</tbody></table>` : `<p class="empty">ماكو بيانات</p>`}</div>
     <div class="box"><h2>المواد الناقصة / المنتهية (${low.length})</h2>${low.length ? low.map((p) => `<div class="row" style="justify-content:space-between"><span>${esc(p.name)}</span><span class="tag low">${esc(fmtQty(p, p.qty))}</span></div>`).join("") : `<p class="empty">كل المواد متوفرة</p>`}</div>
     <div class="box"><h2>أيام الحضور</h2>${Object.keys(att).length ? `<table><tbody>${Object.entries(att).map(([n, set]) => `<tr><td>${esc(n)}</td><td class="n">${set.size} يوم</td></tr>`).join("")}</tbody></table>` : `<p class="empty">ماكو حضور بهذه الفترة</p>`}</div>`;
+}
+
+
+/* ---------- weekly report (automatic, computed when opened) ---------- */
+const AR_MONTHS = ["يناير", "فبراير", "مارس", "أبريل", "مايو", "يونيو", "يوليو", "أغسطس", "سبتمبر", "أكتوبر", "نوفمبر", "ديسمبر"];
+function periodRange(v) {
+  const now = new Date(); now.setHours(12, 0, 0, 0);
+  const y = now.getFullYear(), m = now.getMonth();
+  const firstOf = (yy, mm) => new Date(yy, mm, 1, 12);
+  const lastOf = (yy, mm) => new Date(yy, mm + 1, 0, 12);
+  if (v[0] === "w") return { ...weekRange(Number(v[1])), label: "تقرير الأسبوع", isLong: false };
+  if (v === "m0" || v === "m1") {
+    const d0 = firstOf(y, v === "m0" ? m : m - 1), d1 = lastOf(d0.getFullYear(), d0.getMonth());
+    return { start: todayStr(d0), end: todayStr(d1), label: `تقرير الشهر: ${AR_MONTHS[d0.getMonth()]} ${d0.getFullYear()}`, isLong: true };
+  }
+  const d0 = firstOf(y, v === "h0" ? m - 5 : m - 11);
+  const d1 = v === "h0" ? now : lastOf(y, m - 6);
+  return { start: todayStr(d0), end: todayStr(d1), label: `تقرير آخر 6 أشهر: ${AR_MONTHS[d0.getMonth()]} ${d0.getFullYear()} - ${AR_MONTHS[d1.getMonth()]} ${d1.getFullYear()}`, isLong: true };
+}
+function weekRange(off) {
+  const t = new Date(); t.setHours(12, 0, 0, 0);
+  t.setDate(t.getDate() - ((t.getDay() + 1) % 7) - 7 * off);
+  const start = todayStr(t);
+  t.setDate(t.getDate() + 6);
+  return { start, end: todayStr(t) };
+}
+let lastRep = null;
+function paintWeek() {
+  const el = $("#hidWeek");
+  if (!el) return;
+  const pv = $("#wkOff") ? $("#wkOff").value : "w0";
+  const { start, end, label, isLong } = periodRange(pv);
+  const inW = (d) => String(d || "") >= start && String(d || "") <= end;
+  const sales = S.sales.filter((x) => inW(x.date));
+  const exps = S.exp.filter((x) => inW(x.date));
+  const rev = sum(sales, (x) => x.total);
+  const cogs = sum(sales, (x) => sum(x.items || [], (it) => it.cost || 0));
+  const spent = sum(exps, (x) => x.amount);
+  const profit = rev - cogs - spent;
+  const mat = {};
+  sales.forEach((x) => (x.items || []).forEach((it) => { const r = (mat[it.name] ||= { q: 0, t: 0 }); r.q += it.qty; r.t += it.total; }));
+  const matRows = Object.entries(mat).sort((a, b) => b[1].t - a[1].t);
+  const closings = S.cash.filter((x) => x.closed && inW(x.id)).sort((a, b) => (a.id > b.id ? 1 : -1));
+  const today = todayStr(), in30 = todayStr(new Date(Date.now() + 30 * 864e5));
+  const low = S.products.filter(isLow);
+  const expiring = S.products.filter((p) => p.expiry && p.expiry <= in30);
+  const byDay = {};
+  sales.forEach((x) => { const r = (byDay[x.date] ||= { n: 0, t: 0 }); r.n++; r.t += x.total; });
+  const dayKeys = [...new Set([...sales.map((x) => x.date), ...exps.map((x) => x.date), ...closings.map((x) => x.id)])].filter(Boolean).sort();
+  const dailyTable = dayKeys.length ? `<div style="overflow-x:auto"><table><thead><tr><th>اليوم</th><th>فواتير</th><th>المبيعات</th><th>المصروفات</th><th>فرق الصندوق</th></tr></thead><tbody>${dayKeys.map((d) => { const ss = sales.filter((x) => x.date === d), ee = exps.filter((x) => x.date === d), cc = closings.find((x) => x.id === d); return `<tr><td>${esc(d)}</td><td class="n">${ss.length}</td><td class="n">${money(sum(ss, (x) => x.total))}</td><td class="n">${money(sum(ee, (x) => x.amount))}</td><td class="n">${cc ? (cc.diff ? money(cc.diff) : "مطابق") : "—"}</td></tr>`; }).join("")}</tbody></table></div>` : `<p class="empty">ماكو بيانات بهذه الفترة</p>`;
+  lastRep = { label, start, end, rows: [
+    ["التقرير", label], ["من", start], ["إلى", end], [],
+    ["المبيعات", rev], ["تكلفة البضاعة", cogs], ["المصروفات", spent], ["الربح الصافي", profit], [],
+    ["المادة", "الكمية المباعة", "المجموع", "المتبقي بالمخزن"],
+    ...matRows.map(([n, r]) => { const p = S.products.find((x) => x.name === n); return [n, r.q, r.t, p ? fmtQty(p, p.qty) : ""]; }),
+    [], ["التاريخ", "المصروف", "المبلغ"],
+    ...exps.map((x) => [x.date, x.reason, x.amount]),
+    [], ["التاريخ", "عدد الفواتير", "المبيعات", "المصروفات"],
+    ...dayKeys.map((d) => [d, sales.filter((x) => x.date === d).length, sum(sales.filter((x) => x.date === d), (x) => x.total), sum(exps.filter((x) => x.date === d), (x) => x.amount)])
+  ] };
+  el.innerHTML = `<p class="muted" style="margin:6px 0"><b>${esc(label)}</b> · من ${esc(start)} إلى ${esc(end)}</p>
+    <div class="cards">
+      <div class="card in"><span>المبيعات</span><b>${money(rev)}</b></div>
+      <div class="card"><span>تكلفة البضاعة المباعة</span><b>${money(cogs)}</b></div>
+      <div class="card out"><span>المصروفات</span><b>${money(spent)}</b></div>
+      <div class="card in"><span>الربح الصافي</span><b>${money(profit)}</b></div>
+    </div>
+    <div class="box"><h2>${isLong ? "ملخص يومي للفترة" : "تسكيرات الصندوق بالأسبوع"}</h2>${isLong ? dailyTable : closings.length ? `<div style="overflow-x:auto"><table><thead><tr><th>اليوم</th><th>المبيعات</th><th>المصروفات</th><th>المفروض</th><th>المعدود</th><th>الفرق</th></tr></thead><tbody>${closings.map((x) => `<tr><td>${esc(x.id)}</td><td class="n">${money(x.inc)}</td><td class="n">${money(x.out)}</td><td class="n">${money(x.expected)}</td><td class="n">${money(x.counted)}</td><td class="n">${x.diff ? money(x.diff) : "مطابق"}</td></tr><tr><td colspan="6" style="font-size:13px"><b>المواد المباعة ذلك اليوم:</b> ${(() => { const m = {}; salesOn(x.id).forEach((sl) => (sl.items || []).forEach((it) => { m[it.name] = (m[it.name] || 0) + it.qty; })); const e = Object.entries(m); return e.length ? e.map(([n, q]) => `${esc(n)} × ${q}`).join("، ") : "ماكو"; })()}</td></tr>`).join("")}</tbody></table></div>` : `<p class="empty">ماكو تسكيرات بهذا الأسبوع</p>`}</div>
+    <div class="box"><h2>المصروفات بالأسبوع</h2>${exps.length ? `<div style="overflow-x:auto"><table><tbody>${exps.map((x) => `<tr><td class="n">${esc(x.date)}</td><td>${esc(x.reason)}</td><td class="n">${money(x.amount)}</td></tr>`).join("")}</tbody></table></div>` : `<p class="empty">ماكو مصروفات بهذا الأسبوع</p>`}</div>
+    <div class="box"><h2>المواد المباعة وبقيتها</h2>${matRows.length ? `<div style="overflow-x:auto"><table><thead><tr><th>المادة</th><th>المباع (كمية)</th><th>المجموع</th><th>المتبقي بالمخزن</th></tr></thead><tbody>${matRows.map(([n, r]) => { const p = S.products.find((x) => x.name === n); return `<tr><td>${esc(n)}</td><td class="n">${r.q}</td><td class="n">${money(r.t)}</td><td class="n">${p ? esc(fmtQty(p, p.qty)) : "—"}</td></tr>`; }).join("")}</tbody></table></div>` : `<p class="empty">ماكو مبيعات بهذا الأسبوع</p>`}</div>
+    <div class="box"><h2>المبيعات حسب اليوم</h2>${Object.keys(byDay).length ? `<table><tbody>${Object.entries(byDay).sort((a, b) => (a[0] > b[0] ? 1 : -1)).map(([d, r]) => `<tr><td>${esc(d)}</td><td class="n">${r.n} فاتورة</td><td class="n">${money(r.t)}</td></tr>`).join("")}</tbody></table>` : `<p class="empty">ماكو مبيعات</p>`}</div>
+    <div class="box"><h2>النواقص والمنتهية والقريبة من الانتهاء</h2>
+      ${low.length ? low.map((p) => `<div class="row" style="justify-content:space-between"><span>${esc(p.name)}</span><span class="tag low">ناقص: ${esc(fmtQty(p, p.qty))}</span></div>`).join("") : `<p class="muted">ما فيه مواد ناقصة</p>`}
+      ${expiring.length ? expiring.map((p) => `<div class="row" style="justify-content:space-between"><span>${esc(p.name)}</span><span class="tag low">${p.expiry < today ? "منتهية" : "تنتهي"}: ${esc(p.expiry)}</span></div>`).join("") : `<p class="muted">ما فيه مواد منتهية أو قريبة من الانتهاء</p>`}
+    </div>`;
 }
 
 /* ---------- modals & toast ---------- */
@@ -820,8 +950,12 @@ A.avatar = () => {
   const img = S.role === "owner" && S.settings.ownerPhoto ? S.settings.ownerPhoto : "icon-192.png";
   openModal(`<div class="pmh"><img src="${esc(img)}" alt=""><div><b dir="ltr">${esc(S.email)}</b><small>${role}</small></div></div>
     <div class="pml">
-      <button class="pmi" data-a="switchAcc" type="button"><span>🔁</span>تبديل الحساب</button>
+      ${S.role === "owner" ? `<button class="pmi" data-a="goLoc" type="button"><span>📍</span>موقع الصيدلية</button>` : ""}
+      ${S.role === "owner" ? `<button class="pmi" data-a="go" data-t="staff" type="button"><span>👥</span>الموظفين</button>` : ""}
       ${S.role === "owner" ? `<button class="pmi" data-a="go" data-t="settings" type="button"><span>⚙️</span>الإعدادات</button>` : ""}
+      <button class="pmi" data-a="theme" type="button"><span>🎨</span>المظهر</button>
+      <button class="pmi" data-a="lockSet" type="button"><span>🔒</span>قفل التطبيق (هذا الجهاز)</button>
+      <button class="pmi" data-a="switchAcc" type="button"><span>🔁</span>تبديل الحساب</button>
       <button class="pmi" data-a="refreshApp" type="button"><span>🔄</span>تحديث التطبيق</button>
       <button class="pmi" data-a="logout" type="button"><span>🚪</span>تسجيل الخروج</button>
     </div>
@@ -829,6 +963,134 @@ A.avatar = () => {
     <div class="acts"><button class="btn sec" data-a="close" type="button">إغلاق</button></div>`);
 };
 A.hidLock = () => { closeModal(); lockHidden(true); };
+A.goLoc = () => { closeModal(); S.tab = "settings"; renderAll(); setTimeout(() => document.getElementById("sLat")?.scrollIntoView({ behavior: "smooth", block: "center" }), 200); };
+
+/* ---------- المظهر (لكل جهاز) ---------- */
+const LS_THEME = "ph_theme_v1";
+const THEME_COLORS = [["#1e5a8c", "أزرق"], ["#1f7a52", "أخضر"], ["#7b3f9e", "بنفسجي"], ["#b7791f", "ذهبي"], ["#c0392b", "أحمر"]];
+function themeGet() { try { return JSON.parse(localStorage.getItem(LS_THEME)) || {}; } catch (e) { return {}; } }
+function themeSave(patch) { localStorage.setItem(LS_THEME, JSON.stringify({ ...themeGet(), ...patch })); themeApply(); }
+function themeApply() {
+  const t = themeGet(), r = document.documentElement.style, dark = t.mode === "dark";
+  document.documentElement.dataset.mode = dark ? "dark" : "light";
+  if (dark) Object.entries({ "--bg": "#0f1720", "--card": "#1a2530", "--ink": "#e8eef4", "--mut": "#9aa9b6", "--line": "#2c3a47", "--pri2": "#1d2f40" }).forEach(([k, v]) => r.setProperty(k, v));
+  else ["--bg", "--card", "--ink", "--mut", "--line", "--pri2"].forEach((k) => r.removeProperty(k));
+  r.setProperty("--pri", t.color || "#1e5a8c");
+}
+A.theme = () => openModal(`<h2>🎨 المظهر (هذا الجهاز فقط)</h2>
+  <div class="row"><button class="btn sec sm" data-a="themeMode" data-m="light" type="button">☀️ فاتح</button><button class="btn sec sm" data-a="themeMode" data-m="dark" type="button">🌙 داكن</button></div>
+  <p class="muted">اللون الأساسي:</p>
+  <div class="row">${THEME_COLORS.map(([c, n]) => `<button class="btn sm" data-a="themeColor" data-col="${c}" style="background:${c}" type="button">${n}</button>`).join("")}</div>
+  <div class="acts"><button class="btn sec" data-a="close" type="button">إغلاق</button></div>`);
+A.themeMode = (d) => themeSave({ mode: d.m });
+A.themeColor = (d) => themeSave({ color: d.col });
+
+/* ---------- قفل التطبيق (رمز على هذا الجهاز، لكل حساب) ---------- */
+const LOCK_IDLE_MS = 5 * 60 * 1000;
+const lockKey = (em) => "ph_lock_v1_" + em;
+function lockGet(em) { try { return JSON.parse(localStorage.getItem(lockKey(em))); } catch (e) { return null; } }
+let lockLastAct = Date.now(), lockBad = 0, lockWaitUntil = 0, lockChecked = false;
+function lockBuild() {
+  if ($("#lockScr")) return;
+  const d = document.createElement("div");
+  d.id = "lockScr"; d.className = "hide";
+  d.setAttribute("style", "position:fixed;inset:0;z-index:9000;background:var(--bg);display:flex;align-items:center;justify-content:center;padding:20px");
+  d.innerHTML = `<div style="background:var(--card);border-radius:16px;padding:24px;max-width:320px;width:100%;text-align:center;box-shadow:0 8px 30px #0003">
+    <div style="font-size:34px">🔒</div><h2 style="margin:6px 0">التطبيق مقفل</h2>
+    <p class="muted" id="lockMsg">اكتب رمز القفل للدخول</p>
+    <input id="lockIn" type="password" inputmode="numeric" dir="ltr" autocomplete="off" style="width:100%;font-size:22px;text-align:center;letter-spacing:8px;padding:10px;border:1px solid var(--line);border-radius:10px;background:var(--card);color:var(--ink)">
+    <div class="acts" style="justify-content:center"><button class="btn" data-a="lockOk" type="button">فتح</button></div>
+    <button class="link" data-a="lockOut" type="button">تسجيل الخروج</button></div>`;
+  document.body.appendChild(d);
+  $("#lockIn").addEventListener("keydown", (e) => { if (e.key === "Enter") A.lockOk(); });
+}
+function lockShow(on) { lockBuild(); $("#lockScr").classList.toggle("hide", !on); if (on) setTimeout(() => $("#lockIn").focus(), 50); }
+function lockMaybe() { if (S.email && lockGet(S.email)) lockShow(true); }
+A.lockOk = async () => {
+  const rec = lockGet(S.email); if (!rec) return lockShow(false);
+  if (Date.now() < lockWaitUntil) return ($("#lockMsg").textContent = "محاولات كثيرة، انتظر 30 ثانية");
+  const pin = $("#lockIn").value; if (!pin) return;
+  $("#lockIn").value = "";
+  if ((await pbkdf2(pin, rec.salt)) === rec.hash) { lockBad = 0; lockLastAct = Date.now(); $("#lockMsg").textContent = "اكتب رمز القفل للدخول"; lockShow(false); return; }
+  lockBad++;
+  if (lockBad >= 5) { lockBad = 0; lockWaitUntil = Date.now() + 30000; $("#lockMsg").textContent = "محاولات كثيرة، انتظر 30 ثانية"; }
+  else $("#lockMsg").textContent = "الرمز غير صحيح، حاول مرة ثانية";
+};
+A.lockOut = () => { lockShow(false); signOutNow(); };
+A.lockSet = () => {
+  const has = !!lockGet(S.email);
+  openModal(`<h2>🔒 قفل التطبيق (هذا الجهاز)</h2>
+    <p class="muted">يُطلب الرمز عند فتح التطبيق، وبعد 5 دقائق بدون استعمال. الرمز محفوظ على هذا الجهاز لهذا الحساب فقط ومشفّر.</p>
+    <div class="form" style="grid-template-columns:1fr"><label>رمز القفل (٤ أرقام أو أكثر)<input id="lkPin" type="password" inputmode="numeric" dir="ltr" autocomplete="new-password"></label></div>
+    <div class="acts" style="justify-content:flex-start">
+      <button class="btn" data-a="lockSave" type="button">${has ? "تغيير الرمز" : "تفعيل القفل"}</button>
+      ${has ? `<button class="btn red" data-a="lockOff" type="button">إلغاء القفل</button>` : ""}
+      <button class="btn sec" data-a="close" type="button">إغلاق</button></div>`);
+};
+A.lockSave = async () => {
+  const p = val("lkPin").trim();
+  if (!/^\d{4,}$/.test(p)) return toast("الرمز لازم ٤ أرقام على الأقل");
+  const salt = newSalt();
+  localStorage.setItem(lockKey(S.email), JSON.stringify({ salt, hash: await pbkdf2(p, salt) }));
+  closeModal(); toast("✅ انحفظ قفل التطبيق على هذا الجهاز");
+};
+A.lockOff = () => { if (!confirm("تلغي قفل التطبيق على هذا الجهاز؟")) return; localStorage.removeItem(lockKey(S.email)); closeModal(); toast("انلغى القفل"); };
+// قفل تلقائي بعد 5 دقائق بدون لمس/كتابة، أو عند عودة التطبيق بعد خروج طويل
+["pointerdown", "keydown"].forEach((ev) => document.addEventListener(ev, () => { lockLastAct = Date.now(); }));
+setInterval(() => { if (S.email && lockGet(S.email) && $("#lockScr")?.classList.contains("hide") && Date.now() - lockLastAct > LOCK_IDLE_MS) lockShow(true); }, 15000);
+document.addEventListener("visibilitychange", () => { if (!document.hidden && Date.now() - lockLastAct > LOCK_IDLE_MS) lockMaybe(); });
+themeApply();
+
+/* ---------- جرد دوري (يومي / أسبوعي / شهري) ---------- */
+const CNT_T = { daily: "يومي", weekly: "أسبوعي", monthly: "شهري" };
+function cntStatusHtml() {
+  const L = S.counts || [];
+  const last = (k) => L.filter((c) => c.period === k).sort((a, b) => b.ms - a.ms)[0];
+  const mon = todayStr().slice(0, 7);
+  const monthTotal = L.filter((c) => String(c.date || "").startsWith(mon)).reduce((t, c) => t + num(c.diffValue), 0);
+  const row = (k) => {
+    const c = last(k);
+    return `<div class="row" style="justify-content:space-between"><span>🧮 جرد ${CNT_T[k]}</span><span class="muted">${c ? `آخر جرد: ${esc(c.date)} · عدّه: ${esc(c.byName || c.by || "")}` : "ما انعمل بعد"}</span></div>`;
+  };
+  return `<div class="box"><h2>🧮 الجرد الدوري</h2>${row("daily")}${row("weekly")}${row("monthly")}<p class="muted" style="margin:6px 0 0">مجموع فروقات الشهر: <b>${money(monthTotal)}</b></p></div>`;
+}
+A.cntStart = () => {
+  const items = visProducts().filter((p) => String(p.name || "").trim());
+  if (!items.length) return toast("ماكو مواد للجرد");
+  openModal(`<h2>🧮 جرد جديد</h2><div class="form">
+    <label>نوع الجرد<select id="cntPeriod"><option value="daily">يومي</option><option value="weekly">أسبوعي</option><option value="monthly">شهري</option></select></label>
+    <label>اسم الشخص اللي يعد<input id="cntBy" value="${esc(S.email || "")}" dir="ltr"></label></div>
+    <p class="muted">الكمية بالشرائط. إذا تغيّرت الكمية، اكتب سبب الفرق بجنبها.</p>
+    <div style="max-height:55vh;overflow:auto">${items.map((p) => `<div class="row" style="align-items:center;gap:6px;border-bottom:1px solid var(--line);padding:6px 0"><span style="flex:1"><b>${esc(p.name)}</b><br><small class="muted">المسجّل: ${esc(fmtQty(p, p.qty))}</small></span><input type="number" step="1" data-cq="${esc(p.id)}" value="${Math.round(num(p.qty))}" style="width:90px" dir="ltr"><input data-cr="${esc(p.id)}" placeholder="السبب" style="width:120px"></div>`).join("")}</div>
+    <div class="acts"><button class="btn sec" data-a="close" type="button">إلغاء</button><button class="btn" data-a="cntSave" type="button">حفظ الجرد</button></div>`);
+};
+A.cntSave = async () => {
+  const period = val("cntPeriod") || "daily", by = (val("cntBy") || S.email || "").trim();
+  if (!by) return toast("اكتب اسم الشخص اللي يعد");
+  const items = visProducts().filter((p) => String(p.name || "").trim());
+  const lines = [];
+  items.forEach((p) => {
+    const inp = document.querySelector(`[data-cq="${CSS.escape(p.id)}"]`);
+    const rs = document.querySelector(`[data-cr="${CSS.escape(p.id)}"]`);
+    const counted = inp ? num(inp.value) : num(p.qty), exp = num(p.qty), diff = counted - exp;
+    lines.push({ pid: p.id, name: p.name, expected: exp, counted, diff, reason: (rs?.value || "").trim(), cost: unitInfo(p, "strip").cost });
+  });
+  const missing = lines.filter((l) => l.diff !== 0 && !l.reason);
+  if (missing.length) return toast("اكتب سبب الفرق لـ: " + missing.slice(0, 3).map((l) => l.name).join("، "));
+  const diffValue = Math.round(lines.reduce((t, l) => t + l.diff * l.cost, 0));
+  const date = todayStr(), ms = Date.now(), id = uid();
+  try {
+    await DB.put(COL.counts, id, { period, date, by: S.email, byName: by, ms, lines: lines.map(({ cost, ...r }) => r), diffValue, total: lines.length });
+    for (const l of lines) if (l.diff !== 0) await DB.put(COL.products, l.pid, { qty: l.counted, ms });
+    audit("count_adjust", { countId: id, period, lines: JSON.stringify(lines.filter((l) => l.diff !== 0).map((l) => ({ n: l.name, from: l.expected, to: l.counted, why: l.reason }))) });
+  } catch (e) { return toast("ما انحفظ: " + (e.code || e.message)); }
+  const st = S.settings || {};
+  const ph = String(st.phone || "").replace(/\D/g, "").replace(/^0/, "");
+  const diffs = lines.filter((l) => l.diff !== 0).map((l) => `• ${l.name}: فرق ${l.diff > 0 ? "+" : ""}${l.diff} (${l.reason})`).join("\n") || "ما في فروقات";
+  const msg = `🧮 جرد ${CNT_T[period]} - ${st.name || "الصيدلية"}\nالتاريخ: ${date}\nعدّه: ${by}\nعدد المواد: ${lines.length}\nمجموع الفروقات: ${money(diffValue)}\n${diffs}`;
+  openModal(`<h2>✅ انحفظ الجرد</h2><p>فروقات: <b>${money(diffValue)}</b></p>
+    <div class="acts">${ph ? `<a class="btn" href="https://wa.me/964${ph}?text=${encodeURIComponent(msg)}" target="_blank" rel="noopener">📲 أرسل التقرير على واتساب</a>` : `<p class="muted">ما في رقم بالإعدادات للإرسال</p>`}<button class="btn sec" data-a="close" type="button">إغلاق</button></div>`);
+};
 
 // products
 A.prodOpen = (d) => {
@@ -903,17 +1165,25 @@ A.prodSave = async (d) => {
     priceStrip: priceS, pricePacket: priceP, priceCarton: priceC, qty,
     minQty: num(val("pMin")), expiry: val("pExp"), stockedOnce: !!(old?.stockedOnce || qty > 0), ms: Date.now()
   });
+  if (old) {
+    const ch = {};
+    if (num(old.priceStrip) !== priceS) ch.priceStrip = [num(old.priceStrip), priceS];
+    if (num(old.pricePacket) !== priceP) ch.pricePacket = [num(old.pricePacket), priceP];
+    if (num(old.qty) !== qty) ch.qty = [num(old.qty), qty];
+    if (Object.keys(ch).length) audit("edit_product", { pid: id, product: name, changes: JSON.stringify(ch) });
+  } else audit("add_product", { pid: id, product: name });
   closeModal(); toast("✅ انحفظت المادة");
 };
 A.prodHide = async (d) => {
   const p = S.products.find((x) => x.id === d.id);
   if (!p) return;
   const hid = !p.hid;
-  try { await DB.put(COL.products, p.id, { hid, ms: Date.now() }); closeModal(); toast(hid ? "🙈 انخفت، تلكاها بالصفحة المخفية" : "👁️ رجعت للجرد"); }
+  try { await DB.put(COL.products, p.id, { hid, ms: Date.now() }); audit(hid ? "hide_product" : "show_product", { pid: p.id, product: p.name }); closeModal(); toast(hid ? "🙈 انخفت، تلكاها بالصفحة المخفية" : "👁️ رجعت للجرد"); }
   catch (e) { toast("ما انحفظ: " + (e.code || e.message)); }
 };
 A.prodDel = async (d) => {
   if (S.role !== "owner" || !confirm("تحذف هذه المادة من الجرد؟")) return;
+  audit("delete_product", { pid: d.id, product: S.products.find((x) => x.id === d.id)?.name || "" });
   await DB.del(COL.products, d.id); await DB.del(COL.low, d.id);
   closeModal(); toast("انحذفت");
 };
@@ -1161,6 +1431,8 @@ A.pushOn = async () => {
 
 // reports
 I.hPeriod = () => paintHidden();
+I.wkOff = () => paintWeek();
+I.wkOff = () => paintWeek();
 function download(name, text) {
   const b = new Blob(["\ufeff" + text], { type: "text/csv;charset=utf-8" });
   const a = document.createElement("a");
@@ -1243,8 +1515,15 @@ $("#lform").addEventListener("submit", async (e) => {
 $("#lforgot").addEventListener("click", async () => {
   const em = $("#lemail").value.trim();
   if (!em) return ($("#lerr").textContent = "اكتب إيميلك أولاً");
-  try { const { sendPasswordResetEmail } = await import(FBU + "firebase-auth.js"); await sendPasswordResetEmail(fsAuth, em); $("#lerr").textContent = "أرسلنا رابط تغيير كلمة المرور لإيميلك"; }
-  catch (err) { $("#lerr").textContent = "ما قدرنا نرسل الرابط: " + (err.code || err.message); }
+  if (!CLOUD) return ($("#lerr").textContent = "استعادة كلمة المرور تتوفر بعد ربط التطبيق بالسحابة");
+  try { const { sendPasswordResetEmail } = await import(FBU + "firebase-auth.js"); await sendPasswordResetEmail(fsAuth, em); $("#lerr").textContent = "✅ أرسلنا رابط تغيير كلمة المرور لإيميلك. افتح الرسالة واتبع الخطوات، ثم ارجع وسجّل دخولك."; }
+  catch (err) {
+    const c = String(err.code || err.message || "");
+    $("#lerr").textContent = c.includes("invalid-email") ? "الإيميل غير صحيح" :
+      c.includes("user-not-found") ? "هذا الإيميل غير مسجّل بالتطبيق" :
+      c.includes("too-many-requests") ? "محاولات كثيرة، انتظر قليلاً ثم حاول مرة ثانية" :
+      "ما قدرنا نرسل الرابط الآن، تأكد من الاتصال بالإنترنت وحاول مرة ثانية";
+  }
 });
 
 /* ---------- refresh (F5, pull-down, menu) ---------- */
@@ -1276,9 +1555,14 @@ window.addEventListener("touchend", () => {
 /* ---------- boot ---------- */
 (async function boot() {
   const intro = $("#intro");
-  const hideIntro = () => { intro.classList.add("out"); setTimeout(() => intro.remove(), 900); };
-  $("#iskip").addEventListener("click", hideIntro);
-  setTimeout(hideIntro, 3200);
+  if (document.documentElement.classList.contains("no-intro")) {
+    intro?.remove();
+  } else {
+    try { sessionStorage.setItem("ph_intro_seen", "1"); } catch (e) { /* ignore */ }
+    const hideIntro = () => { intro.classList.add("out"); setTimeout(() => intro.remove(), 900); };
+    $("#iskip").addEventListener("click", hideIntro);
+    setTimeout(hideIntro, 3200);
+  }
   if ("serviceWorker" in navigator && (location.protocol === "https:" || location.hostname === "localhost" || location.hostname === "127.0.0.1")) {
     navigator.serviceWorker.register("sw.js").catch(() => {});
     let rl = false; const had = !!navigator.serviceWorker.controller;

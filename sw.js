@@ -1,5 +1,5 @@
 // Pharmacy app service worker: caches the app shell, network-first for the rest.
-const C = "sheikhly-pharmacy-v1";
+const C = "sheikhly-pharmacy-v3";
 const SHELL = ["./", "./index.html", "./app.js", "./config.js", "./manifest.json", "./icon-192.png", "./icon-512.png", "./icon-maskable-512.png"];
 self.addEventListener("install", (e) => {
   e.waitUntil(caches.open(C).then((c) => c.addAll(SHELL)));
